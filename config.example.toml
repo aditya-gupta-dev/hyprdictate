@@ -1,17 +1,22 @@
 # Copy to ~/.config/dictate/config.toml (every key is optional; these are the defaults)
-model = "base.en"          # tiny.en | base.en | small.en | distil-small.en
+model = "small.en"         # tiny.en | base.en | small.en | medium.en | distil-small.en  (small.en: best accuracy that still streams live on a 4 GB GPU)
 device = "auto"            # auto = GPU (cuBLAS from the venv), CPU fallback | cuda | cpu
 compute_type = "auto"      # auto = int8_float16 on GPU, int8 on CPU
 cpu_threads = 4
 language = "en"
-beam_size = 1              # greedy: fastest
+beam_size = 5              # final pass of each phrase (live partial passes are always greedy)
 initial_prompt = ""        # vocabulary hint, e.g. "Hyprland, Quickshell, Arch Linux, uv"
 output = "type"            # type = wtype keystrokes | paste = clipboard + Ctrl+V (Ctrl+Shift+V in terminals), clipboard restored
 type_delay_ms = 0          # raise to 2-5 if an app drops characters
 append_space = true        # trailing space so consecutive dictations join up
 max_seconds = 120
 silence_stop_seconds = 0   # e.g. 2.0 = auto-stop after 2 s of silence once you've spoken
+live = "type"              # type = words appear in the window as you speak | preview = live text in the overlay only | off = once, after you stop
+live_interval = 0.5        # seconds between live passes
+phrase_pause = 0.6         # a pause this long ends a phrase, which gets its final, careful pass
 audio_target = ""          # pw-record --target (see `wpctl status`); empty = default mic
 bottom_margin = 56         # overlay distance from the bottom edge, px
 theme_colors = "~/.local/state/quickshell/user/generated/colors.json"  # matugen JSON; missing = dark default
+wallpaper = "auto"         # glow colours: "auto" (end-4 ii's wallpaper path) | an image path | "" = from theme_colors
+glow = true                # gradient glow behind the pill
 warmup = true

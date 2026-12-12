@@ -1,20 +1,21 @@
 #!/usr/bin/env bash
-# dictate installer: push-key speech-to-text for Hyprland + Quickshell.
+# hyprdictate installer: local, real-time speech-to-text for Hyprland + Quickshell.
 #
-#   git clone https://github.com/aditya-gupta-dev/dictate && cd dictate && ./install.sh
+#   git clone https://github.com/aditya-gupta-dev/hyprdictate && cd hyprdictate && ./install.sh
 #   # or
-#   curl -fsSL https://raw.githubusercontent.com/aditya-gupta-dev/dictate/main/install.sh | bash
+#   curl -fsSL https://raw.githubusercontent.com/aditya-gupta-dev/hyprdictate/main/install.sh | bash
 #
 # Options:
 #   --cpu            don't install the CUDA (cuBLAS) wheels; run whisper on the CPU
-#   --model NAME     whisper model to download and use (default: base.en)
-#                    tiny.en | base.en | small.en | distil-small.en | ... (multilingual: base, small)
-#   --bind           also add Super+Space / Super+Shift+Space binds to your Hyprland config
+#   --model NAME     whisper model to download and use (default: small.en)
+#                    tiny.en | base.en | small.en | medium.en | distil-small.en | ... (multilingual: base, small)
+#   --bind           also add Super+Shift+Space / Super+Ctrl+Space binds to your Hyprland config
 #   --uninstall      remove the launcher, venv and binds added by --bind (keeps your config)
+#   --purge          with --uninstall: also remove the config, glow cache and log
 #   -h, --help
 set -euo pipefail
 
-REPO_URL="https://github.com/aditya-gupta-dev/dictate"
+REPO_URL="https://github.com/aditya-gupta-dev/hyprdictate"
 INSTALL_DIR="${DICTATE_HOME:-${XDG_DATA_HOME:-$HOME/.local/share}/dictate}"
 BIN_DIR="$HOME/.local/bin"
 CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/dictate"
@@ -22,14 +23,15 @@ HYPR_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/hypr"
 MARK=">>> dictate keybinds >>>" # wrapped in "# " (conf) or "-- " (lua) comments
 MARK_END="<<< dictate keybinds <<<"
 
-GPU=auto MODEL=base.en BIND=0 UNINSTALL=0
+GPU=auto MODEL=small.en BIND=0 UNINSTALL=0 PURGE=0
 while (($#)); do
     case "$1" in
         --cpu) GPU=no ;;
         --model) MODEL="${2:?--model needs a name}"; shift ;;
         --bind) BIND=1 ;;
         --uninstall) UNINSTALL=1 ;;
-        -h | --help) sed -n '2,16p' "${BASH_SOURCE[0]:-$0}" 2>/dev/null | sed 's/^# \{0,1\}//'; exit 0 ;;
+        --purge) PURGE=1 ;;
+        -h | --help) sed -n '2,17p' "${BASH_SOURCE[0]:-$0}" 2>/dev/null | sed 's/^# \{0,1\}//'; exit 0 ;;
         *) echo "unknown option: $1 (try --help)" >&2; exit 2 ;;
     esac
     shift
@@ -52,13 +54,13 @@ bind_lines() {
     local cmd="$BIN_DIR/dictate"
     if [[ $1 == *.lua ]]; then
         cat <<EOF
-hl.bind("SUPER + Space", hl.dsp.exec_cmd("$cmd toggle"), { description = "Dictate: speech to text" })
-hl.bind("SUPER + SHIFT + Space", hl.dsp.exec_cmd("$cmd cancel"), { description = "Dictate: cancel" })
+hl.bind("SUPER + SHIFT + Space", hl.dsp.exec_cmd("$cmd toggle"), { description = "Dictate: speech to text" })
+hl.bind("SUPER + CTRL + Space", hl.dsp.exec_cmd("$cmd cancel"), { description = "Dictate: cancel" })
 EOF
     else
         cat <<EOF
-bind = SUPER, SPACE, exec, $cmd toggle
-bind = SUPER SHIFT, SPACE, exec, $cmd cancel
+bind = SUPER SHIFT, SPACE, exec, $cmd toggle
+bind = SUPER CTRL, SPACE, exec, $cmd cancel
 EOF
     fi
 }
@@ -69,6 +71,7 @@ strip_binds() { # remove a previously added block (between markers) from $1
 
 # ------------------------------------------------------------------ uninstall
 if ((UNINSTALL)); then
+    MANAGED_DIR="$INSTALL_DIR" # the clone the curl-installer makes; the only folder we ever delete whole
     if [[ -L $BIN_DIR/dictate ]]; then # find the real install (checkout or clone) via the launcher
         INSTALL_DIR="$(dirname "$(readlink -f "$BIN_DIR/dictate")")"
         "$BIN_DIR/dictate" cancel 2>/dev/null || true
@@ -77,8 +80,20 @@ if ((UNINSTALL)); then
     for f in "$HYPR_DIR/hyprland.lua" "$HYPR_DIR/custom/keybinds.lua" "$HYPR_DIR/custom/keybinds.conf" "$HYPR_DIR/hyprland.conf"; do
         strip_binds "$f"
     done
-    if [[ -d $INSTALL_DIR/.git ]]; then rm -rf "$INSTALL_DIR"; else rm -rf "$INSTALL_DIR/.venv"; fi
-    say "uninstalled (config kept in $CONFIG_DIR; models stay in ~/.cache/huggingface)"
+    if [[ $INSTALL_DIR == "$MANAGED_DIR" && -d $INSTALL_DIR/.git ]]; then
+        rm -rf "$INSTALL_DIR"
+        say "removed $INSTALL_DIR"
+    else # your own checkout: only remove what the installer added to it
+        rm -rf "$INSTALL_DIR/.venv"
+        say "removed $INSTALL_DIR/.venv (your checkout itself is left alone)"
+    fi
+    if ((PURGE)); then
+        rm -rf "$CONFIG_DIR" "${XDG_CACHE_HOME:-$HOME/.cache}/dictate" "${XDG_STATE_HOME:-$HOME/.local/state}/dictate.log"
+        say "removed config, glow cache and log"
+    else
+        say "config kept in $CONFIG_DIR (add --purge to remove it)"
+    fi
+    say "uninstalled. Whisper models stay in ~/.cache/huggingface/hub (models--Systran--faster-whisper-*)"
     exit 0
 fi
 
@@ -89,6 +104,7 @@ for c in qs:quickshell pw-record:pipewire wtype:wtype flock:util-linux setsid:ut
     have "${c%%:*}" || missing+=("${c#*:}")
 done
 have wl-copy || warn "wl-clipboard not found: only needed for output = \"paste\""
+have magick || warn "imagemagick not found: the glow will use your theme colours instead of the wallpaper's"
 have hyprctl || warn "hyprctl not found: dictate is built for Hyprland (other wlroots compositors may work)"
 if ((${#missing[@]})); then
     pkgs=$(printf '%s\n' "${missing[@]}" | sort -u | tr '\n' ' ')
@@ -194,6 +210,6 @@ fi
 
 cat <<EOF
 
-${B}Done.${N} Press Super+Space, speak, and press Super+Space again: the text is typed into the focused window.
+${B}Done.${N} Press Super+Shift+Space, speak, and press Super+Shift+Space again: the text is typed into the focused window.
 Click the pill to stop, right-click to cancel. Log: ~/.local/state/dictate.log
 EOF
